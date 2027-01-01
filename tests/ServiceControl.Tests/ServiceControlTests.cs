@@ -6,8 +6,8 @@ public class ViewTests
     [Fact] public void Laeuft_ist_gruen() => Assert.Equal(View.Green, View.For("service", "Spooler", "", RunState.Running, null).Bg);
     [Fact] public void Gestoppt_ist_rot() => Assert.Equal(View.Red, View.For("service", "Spooler", "", RunState.Stopped, null).Bg);
     [Fact] public void Ohne_Auswahl_einrichten() => Assert.Equal("einrichten", View.For("process", "", "", RunState.Unknown, null).Value);
-    [Fact] public void Nach_Druecken_startet() => Assert.Equal("startet …", View.For("service", "x", "", RunState.Stopped, true).Value);
-    [Fact] public void Titel_statt_Name() => Assert.Equal("Drucker", View.For("service", "Spooler", "Drucker", RunState.Running, null).Caption);
+    [Fact] public void Nach_Druecken_startet() => Assert.Equal(View.Busy, View.For("service", "x", "", RunState.Stopped, true).Bg);
+    [Fact] public void Mit_Anzeigetext_kein_eigener_Name() => Assert.Equal("", View.For("service", "Spooler", "Drucker", RunState.Running, null).Caption);
     [Fact] public void Prozessname_ohne_exe() => Assert.Equal("notepad", View.For("process", "Notepad.exe", "", RunState.Running, null).Caption.ToLowerInvariant());
 
     [Theory]
@@ -16,6 +16,16 @@ public class ViewTests
     [InlineData(RunState.Starting, null)]
     [InlineData(RunState.NotFound, null)]
     public void Aktion_je_Zustand(RunState s, bool? start) => Assert.Equal(start, View.ActionFor(s));
+
+    [Theory]
+    [InlineData("10300", 10300)]
+    [InlineData(":8123", 8123)]
+    [InlineData("10300 – python.exe", 10300)]
+    [InlineData("abc", null)]
+    [InlineData("70000", null)]
+    public void Port_lesen(string s, int? p) => Assert.Equal(p, Watch.ParsePort(s));
+
+    [Fact] public void Port_Titel() => Assert.Equal("Port 10300", View.For("port", "10300", "", RunState.Running, null).Caption);
 
     [Fact] public void Dienststatus() { Assert.Equal(RunState.Running, Watch.FromServiceState(4)); Assert.Equal(RunState.Stopped, Watch.FromServiceState(1)); }
 }

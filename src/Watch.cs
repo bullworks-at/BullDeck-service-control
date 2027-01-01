@@ -14,12 +14,20 @@ public sealed record Item(string Name, string Display, bool Running);
 /// </summary>
 public static class Watch
 {
-    public const string Service = "service", Process = "process";
+    public const string Service = "service", Process = "process", Port = "port";
 
     public static RunState State(string kind, string name)
     {
         if (name.Length == 0) return RunState.Unknown;
-        try { return kind == Service ? ServiceState(name) : ProcessRunning(name) ? RunState.Running : RunState.Stopped; }
+        try
+        {
+            return kind switch
+            {
+                Service => ServiceState(name),
+                Port => ParsePort(name) is int p ? (Listeners().ContainsKey(p) ? RunState.Running : RunState.Stopped) : RunState.Unknown,
+                _ => ProcessRunning(name) ? RunState.Running : RunState.Stopped,
+            };
+        }
         catch (Exception e) { Log.Info($"Zustand von „{name}“: {e.Message}"); return RunState.Unknown; }
     }
 
@@ -72,6 +80,69 @@ public static class Watch
         }
         return n;
     }
+
+    // ------------------------------------------------------------ Ports (wie netstat -ano, ohne Adminrechte)
+
+    /// <summary>„10300“, „:10300“ oder „10300 – python.exe“ → 10300.</summary>
+    public static int? ParsePort(string s)
+    {
+        var t = s.Trim().TrimStart(':');
+        int end = 0; while (end < t.Length && char.IsDigit(t[end])) end++;
+        return end > 0 && int.TryParse(t[..end], out var p) && p is > 0 and < 65536 ? p : null;
+    }
+
+    const int AF_INET = 2, AF_INET6 = 23, TCP_TABLE_OWNER_PID_LISTENER = 3;
+    [DllImport("iphlpapi.dll", SetLastError = true)]
+    static extern uint GetExtendedTcpTable(IntPtr table, ref int size, bool order, int af, int tableClass, uint reserved);
+
+    /// <summary>Port → Prozess-IDs aller TCP-Ports, auf denen gerade etwas lauscht (IPv4 und IPv6).</summary>
+    public static Dictionary<int, HashSet<int>> Listeners()
+    {
+        var map = new Dictionary<int, HashSet<int>>();
+        if (!OperatingSystem.IsWindows()) return map;
+        foreach (var (af, rowSize, portOff, pidOff) in new[] { (AF_INET, 24, 8, 20), (AF_INET6, 56, 20, 52) })
+        {
+            int size = 0;
+            GetExtendedTcpTable(IntPtr.Zero, ref size, false, af, TCP_TABLE_OWNER_PID_LISTENER, 0);
+            if (size <= 0) continue;
+            size += 4096;
+            var buf = Marshal.AllocHGlobal(size);
+            try
+            {
+                if (GetExtendedTcpTable(buf, ref size, false, af, TCP_TABLE_OWNER_PID_LISTENER, 0) != 0) continue;
+                int n = Marshal.ReadInt32(buf);
+                for (int i = 0; i < n; i++)
+                {
+                    var row = buf + 4 + i * rowSize;
+                    // Port steht in Netzwerk-Byte-Reihenfolge in den unteren 16 Bit
+                    uint raw = (uint)Marshal.ReadInt32(row + portOff);
+                    int port = (int)(((raw & 0xFF) << 8) | ((raw >> 8) & 0xFF));
+                    int pid = Marshal.ReadInt32(row + pidOff);
+                    if (!map.TryGetValue(port, out var set)) map[port] = set = new HashSet<int>();
+                    set.Add(pid);
+                }
+            }
+            finally { Marshal.FreeHGlobal(buf); }
+        }
+        return map;
+    }
+
+    static string NameOf(int pid)
+    {
+        if (pid is 0) return "System Idle";
+        if (pid is 4) return "System";
+        try { using var p = System.Diagnostics.Process.GetProcessById(pid); return p.ProcessName + ".exe"; } catch { return $"PID {pid}"; }
+    }
+
+    /// <summary>Alle lauschenden Ports mit den zugehörigen Programmen, aufsteigend.</summary>
+    public static List<Item> Ports() =>
+        Listeners().OrderBy(kv => kv.Key)
+            .Select(kv => new Item(kv.Key.ToString(), $"{kv.Key} – {string.Join(", ", kv.Value.Select(NameOf).Distinct())}", true))
+            .ToList();
+
+    /// <summary>Prozess-IDs, die gerade auf dem Port lauschen (ohne System).</summary>
+    public static List<int> PortOwners(string name) =>
+        ParsePort(name) is int p && Listeners().TryGetValue(p, out var set) ? set.Where(x => x > 4).ToList() : [];
 
     // ------------------------------------------------------------ Dienste (advapi32, nur Abfrage)
 

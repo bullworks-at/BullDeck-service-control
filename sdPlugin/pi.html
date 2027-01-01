@@ -24,6 +24,7 @@
   <select id="kind">
     <option value="service">Windows-Dienst</option>
     <option value="process">Prozess (wie im Task-Manager)</option>
+    <option value="port">Netzwerk-Port (ob ein Server lauscht)</option>
   </select>
 </div>
 
@@ -61,17 +62,17 @@ let ws, ctx, action, settings = {}, items = [];
 const $ = id => document.getElementById(id);
 const save = () => ws?.readyState === 1 && ws.send(JSON.stringify({ event: "setSettings", context: ctx, payload: settings }));
 const toPlugin = p => ws?.readyState === 1 && ws.send(JSON.stringify({ event: "sendToPlugin", context: ctx, action, payload: p }));
-const kind = () => settings.kind === "process" ? "process" : "service";
+const kind = () => ["process", "port"].includes(settings.kind) ? settings.kind : "service";
 const adminDefault = () => kind() === "service";
 
 function hints() {
-  const svc = kind() === "service", n = settings.name || "…";
+  const k = kind(), svc = k === "service", port = k === "port", n = settings.name || "…";
   $("allBox").hidden = !svc;
-  $("nameHelp").textContent = svc ? "Dienstname (nicht der Anzeigename)." : "Prozessname, z. B. notepad oder notepad.exe.";
+  $("nameHelp").textContent = svc ? "Dienstname (nicht der Anzeigename)." : port ? "Portnummer, z. B. 10300. Grün, solange dort ein Programm lauscht." : "Prozessname, z. B. notepad oder notepad.exe.";
   $("start").placeholder = svc ? `leer = net start "${n}"` : "z. B. \"C:\\Programme\\App\\app.exe\" oder E:\\pfad\\start.bat";
-  $("stop").placeholder = svc ? `leer = net stop "${n}"` : "leer = Prozess beenden";
-  $("startHelp").textContent = svc ? "Leer lassen: Dienst wird mit net start gestartet." : "Für Prozesse nötig – sonst tut die Taste bei Rot nichts.";
-  $("stopHelp").textContent = svc ? "Leer lassen: Dienst wird mit net stop gestoppt." : "Leer lassen: alle Prozesse dieses Namens werden beendet.";
+  $("stop").placeholder = svc ? `leer = net stop "${n}"` : port ? "leer = Programm auf dem Port beenden" : "leer = Prozess beenden";
+  $("startHelp").textContent = svc ? "Leer lassen: Dienst wird mit net start gestartet." : "Nötig – sonst tut die Taste bei Rot nichts.";
+  $("stopHelp").textContent = svc ? "Leer lassen: Dienst wird mit net stop gestoppt." : port ? "Leer lassen: das Programm, das auf dem Port lauscht, wird beendet (läuft es als Administrator, „als Administrator ausführen“ anhaken)." : "Leer lassen: alle Prozesse dieses Namens werden beendet.";
 }
 
 function fill() {
@@ -84,7 +85,7 @@ function fill() {
 }
 
 function render() {
-  const f = $("filter").value.trim().toLowerCase(), all = $("all").checked || kind() === "process";
+  const f = $("filter").value.trim().toLowerCase(), all = $("all").checked || kind() !== "service";
   const l = $("list"); l.innerHTML = "";
   const shown = items.filter(i => (all || i.running || i.name === settings.name) && (!f || i.display.toLowerCase().includes(f)));
   for (const i of shown) {

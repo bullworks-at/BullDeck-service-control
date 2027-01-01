@@ -10,7 +10,7 @@ namespace ServiceControl;
 /// Start-Befehle aus (Zeilen wie in einer .bat-Datei, wahlweise als Administrator).
 ///
 /// Start: ServiceControl.exe -port P -pluginUUID U -registerEvent registerPlugin -info {...}
-///        ServiceControl.exe list [dienste|prozesse]   (Diagnose)
+///        ServiceControl.exe list [dienste|prozesse|ports]   (Diagnose)
 /// </summary>
 public static class ServiceControlPlugin
 {
@@ -20,7 +20,7 @@ public static class ServiceControlPlugin
     sealed class Ctx
     {
         public JsonObject Settings = new();
-        public string Title = "", Image = "";
+        public string Title = "", TitleColor = "#FFFFFF", Image = "";
         public bool? Pending; public long PendingUntil;
     }
 
@@ -34,8 +34,8 @@ public static class ServiceControlPlugin
     {
         if (args.Length > 0 && args[0] == "list")
         {
-            var procs = args.Length > 1 && args[1].StartsWith("p", StringComparison.OrdinalIgnoreCase);
-            foreach (var i in procs ? Watch.Processes() : Watch.Services()) Console.WriteLine($"{(i.Running ? "läuft   " : "gestoppt")}  {i.Display}");
+            var what = args.Length > 1 ? args[1].ToLowerInvariant() : "";
+            foreach (var i in what.StartsWith("po") ? Watch.Ports() : what.StartsWith("p") ? Watch.Processes() : Watch.Services()) Console.WriteLine($"{(i.Running ? "läuft   " : "gestoppt")}  {i.Display}");
             return 0;
         }
 
@@ -102,7 +102,11 @@ public static class ServiceControlPlugin
                 UpdateKey(ctx!);
                 break;
             case "titleParametersDidChange":
-                lock (Lock) if (Contexts.TryGetValue(ctx!, out var tc)) tc.Title = (string?)m["payload"]?["title"] ?? "";
+                lock (Lock) if (Contexts.TryGetValue(ctx!, out var tc))
+                {
+                    tc.Title = (string?)m["payload"]?["title"] ?? "";
+                    tc.TitleColor = (string?)m["payload"]?["titleParameters"]?["titleColor"] ?? "#FFFFFF";
+                }
                 UpdateKey(ctx!);
                 break;
             case "keyDown":
@@ -118,7 +122,7 @@ public static class ServiceControlPlugin
     {
         _ = Task.Run(() =>
         {
-            var items = kind == Watch.Process ? Watch.Processes() : Watch.Services();
+            var items = kind switch { Watch.Process => Watch.Processes(), Watch.Port => Watch.Ports(), _ => Watch.Services() };
             var arr = new JsonArray();
             foreach (var i in items) arr.Add(new JsonObject { ["name"] = i.Name, ["display"] = i.Display, ["running"] = i.Running });
             Send(new JsonObject
@@ -131,7 +135,11 @@ public static class ServiceControlPlugin
 
     // ------------------------------------------------------------ Tasten
 
-    static (string kind, string name) Target(JsonObject s) => (Str(s, "kind") == Watch.Process ? Watch.Process : Watch.Service, Str(s, "name"));
+    static (string kind, string name) Target(JsonObject s)
+    {
+        var k = Str(s, "kind");
+        return (k is Watch.Process or Watch.Port ? k : Watch.Service, Str(s, "name"));
+    }
 
     static void KeyDown(string ctx)
     {
@@ -143,6 +151,9 @@ public static class ServiceControlPlugin
 
         var script = Str(s, start ? "start" : "stop", trim: false);
         if (script.Trim().Length == 0) script = Runner.DefaultScript(kind, name, start) ?? "";
+        // Port ohne Stopp-Befehle: die Programme beenden, die auf dem Port lauschen
+        if (script.Trim().Length == 0 && !start && kind == Watch.Port && Watch.PortOwners(name) is { Count: > 0 } pids)
+            script = "taskkill /F" + string.Concat(pids.Select(p => $" /PID {p}"));
         var admin = s["admin"] is JsonValue av && av.TryGetValue<bool>(out var a) ? a : kind == Watch.Service;
         var what = $"{(start ? "Start" : "Stopp")} {name}";
 
@@ -180,18 +191,18 @@ public static class ServiceControlPlugin
 
     static void UpdateKey(string ctx)
     {
-        JsonObject s; string title; bool? pending;
+        JsonObject s; string title, titleColor; bool? pending;
         lock (Lock)
         {
             if (!Contexts.TryGetValue(ctx, out var k)) return;
             if (k.Pending != null && Environment.TickCount64 > k.PendingUntil) k.Pending = null;   // aufgegeben
-            s = k.Settings; title = k.Title; pending = k.Pending;
+            s = k.Settings; title = k.Title; titleColor = k.TitleColor; pending = k.Pending;
         }
         var (kind, name) = Target(s);
         var state = Watch.State(kind, name);
         // Erreicht: Wartezustand beenden
         if (pending == true && state == RunState.Running || pending == false && state == RunState.Stopped) { pending = null; lock (Lock) if (Contexts.TryGetValue(ctx, out var k)) k.Pending = null; }
-        var img = KeyImages.DataUrl(KeyImages.Svg(View.For(kind, name, title, state, pending)));
+        var img = KeyImages.DataUrl(KeyImages.Svg(View.For(kind, name, title, state, pending, titleColor)));
         lock (Lock)
         {
             if (!Contexts.TryGetValue(ctx, out var k) || k.Image == img) return;
