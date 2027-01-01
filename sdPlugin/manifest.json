@@ -1,0 +1,20 @@
+{
+  "Name": "Service Control",
+  "Version": "1.0.0.0",
+  "Author": "bullworks-at",
+  "URL": "https://github.com/bullworks-at/BullDeck-service-control",
+  "Description": "Überwacht einen Windows-Dienst oder einen Prozess: grün = läuft, rot = gestoppt. Drücken führt die eigenen Start- bzw. Stopp-Befehle aus (Zeilen wie in einer .bat-Datei, wahlweise als Administrator). Nur für Windows.",
+  "Icon": "imgs/plugin",
+  "Category": "Service Control",
+  "CategoryIcon": "imgs/plugin",
+  "CodePath": "ServiceControl.exe",
+  "PropertyInspectorPath": "pi.html",
+  "SDKVersion": 2,
+  "Software": { "MinimumVersion": "6.4" },
+  "OS": [ { "Platform": "windows", "MinimumVersion": "10" } ],
+  "Actions": [
+    { "UUID": "com.github.bullworks-at.servicecontrol.toggle", "Name": "Dienst / Prozess", "Icon": "imgs/toggle",
+      "Tooltip": "Grün = läuft, rot = gestoppt – Drücken stoppt bzw. startet", "Controllers": [ "Keypad" ],
+      "States": [ { "Image": "imgs/key-toggle", "ShowTitle": false } ] }
+  ]
+}

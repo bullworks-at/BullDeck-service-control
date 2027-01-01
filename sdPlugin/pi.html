@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; padding: 14px 22px; background: transparent; color: #1D2025; font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  .f { margin-bottom: 12px; }
+  label.l { display: block; margin-bottom: 5px; color: #1D2025; font-weight: 600; font-size: 14px; }
+  input, select, textarea { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid #CDD1D7; border-radius: 6px; background: #fff; color: #1D2025; font: inherit; }
+  textarea { font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; min-height: 70px; resize: vertical; }
+  button { padding: 6px 14px; border: 1px solid #CDD1D7; border-radius: 6px; background: #fff; color: #1D2025; font: inherit; cursor: pointer; }
+  .help { color: #5C6470; font-size: 14px; margin-top: 4px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > input { flex: 1; }
+  label.c { display: flex; gap: 8px; align-items: center; }
+  label.c input { width: auto; }
+  #list { height: 180px; }
+</style>
+</head>
+<body>
+
+<div class="f">
+  <label class="l" for="kind">Überwachen</label>
+  <select id="kind">
+    <option value="service">Windows-Dienst</option>
+    <option value="process">Prozess (wie im Task-Manager)</option>
+  </select>
+</div>
+
+<div class="f">
+  <label class="l" for="filter">Auswählen</label>
+  <div class="row"><input id="filter" placeholder="Suchen …" autocomplete="off"><button id="reload" title="Liste neu laden">Neu laden</button></div>
+  <label class="c" id="allBox" style="margin-top:6px"><input type="checkbox" id="all"> auch gestoppte Dienste zeigen</label>
+  <select id="list" size="8" style="margin-top:6px"><option disabled>Wird geladen …</option></select>
+</div>
+
+<div class="f">
+  <label class="l" for="name">Gewählt</label>
+  <input id="name" autocomplete="off" placeholder="Name des Dienstes bzw. Prozesses">
+  <div class="help" id="nameHelp"></div>
+</div>
+
+<div class="f">
+  <label class="l" for="start">Start-Befehle (bei Rot)</label>
+  <textarea id="start" spellcheck="false"></textarea>
+  <div class="help" id="startHelp"></div>
+</div>
+<div class="f">
+  <label class="l" for="stop">Stopp-Befehle (bei Grün)</label>
+  <textarea id="stop" spellcheck="false"></textarea>
+  <div class="help" id="stopHelp"></div>
+</div>
+<div class="f">
+  <label class="c"><input type="checkbox" id="admin"> als Administrator ausführen</label>
+  <div class="help">Windows fragt dann bei jedem Drücken nach (UAC). Dienste starten und stoppen geht meist nur so.</div>
+</div>
+<div class="help">Zeilen wie in einer .bat-Datei – oder einfach den Pfad zu einer .bat eintragen. Die Taste ist grün, solange es läuft, und rot, wenn es gestoppt ist.</div>
+
+<script>
+let ws, ctx, action, settings = {}, items = [];
+const $ = id => document.getElementById(id);
+const save = () => ws?.readyState === 1 && ws.send(JSON.stringify({ event: "setSettings", context: ctx, payload: settings }));
+const toPlugin = p => ws?.readyState === 1 && ws.send(JSON.stringify({ event: "sendToPlugin", context: ctx, action, payload: p }));
+const kind = () => settings.kind === "process" ? "process" : "service";
+const adminDefault = () => kind() === "service";
+
+function hints() {
+  const svc = kind() === "service", n = settings.name || "…";
+  $("allBox").hidden = !svc;
+  $("nameHelp").textContent = svc ? "Dienstname (nicht der Anzeigename)." : "Prozessname, z. B. notepad oder notepad.exe.";
+  $("start").placeholder = svc ? `leer = net start "${n}"` : "z. B. \"C:\\Programme\\App\\app.exe\" oder E:\\pfad\\start.bat";
+  $("stop").placeholder = svc ? `leer = net stop "${n}"` : "leer = Prozess beenden";
+  $("startHelp").textContent = svc ? "Leer lassen: Dienst wird mit net start gestartet." : "Für Prozesse nötig – sonst tut die Taste bei Rot nichts.";
+  $("stopHelp").textContent = svc ? "Leer lassen: Dienst wird mit net stop gestoppt." : "Leer lassen: alle Prozesse dieses Namens werden beendet.";
+}
+
+function fill() {
+  $("kind").value = kind();
+  $("name").value = settings.name || "";
+  $("start").value = settings.start || "";
+  $("stop").value = settings.stop || "";
+  $("admin").checked = typeof settings.admin === "boolean" ? settings.admin : adminDefault();
+  hints();
+}
+
+function render() {
+  const f = $("filter").value.trim().toLowerCase(), all = $("all").checked || kind() === "process";
+  const l = $("list"); l.innerHTML = "";
+  const shown = items.filter(i => (all || i.running || i.name === settings.name) && (!f || i.display.toLowerCase().includes(f)));
+  for (const i of shown) {
+    const o = document.createElement("option");
+    o.value = i.name; o.textContent = (kind() === "service" && !i.running ? "○ " : "● ") + i.display;
+    if (i.name.toLowerCase() === (settings.name || "").toLowerCase()) o.selected = true;
+    l.appendChild(o);
+  }
+  if (!shown.length) l.innerHTML = "<option disabled>Nichts gefunden</option>";
+}
+
+const load = () => { $("list").innerHTML = "<option disabled>Wird geladen …</option>"; toPlugin({ cmd: "list", kind: kind() }); };
+
+$("kind").onchange = e => { settings.kind = e.target.value; settings.name = ""; delete settings.admin; fill(); save(); items = []; load(); };
+$("filter").oninput = render;
+$("all").onchange = render;
+$("reload").onclick = load;
+$("list").onchange = e => { settings.name = e.target.value; $("name").value = settings.name; hints(); save(); };
+$("name").onchange = e => { settings.name = e.target.value.trim(); hints(); render(); save(); };
+$("start").onchange = e => { settings.start = e.target.value; save(); };
+$("stop").onchange = e => { settings.stop = e.target.value; save(); };
+$("admin").onchange = e => { settings.admin = e.target.checked; save(); };
+
+// Wird von Stream Deck / OpenDeck / BullDeck aufgerufen
+function connectElgatoStreamDeckSocket(port, uuid, registerEvent, info, actionInfo) {
+  ctx = uuid;
+  const ai = JSON.parse(actionInfo);
+  action = ai.action;
+  settings = ai.payload.settings || {};
+  fill();
+  ws = new WebSocket("ws://127.0.0.1:" + port);
+  ws.onopen = () => { ws.send(JSON.stringify({ event: registerEvent, uuid })); load(); };
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.event === "didReceiveSettings") { settings = m.payload.settings || {}; fill(); render(); return; }
+    if (m.event === "sendToPropertyInspector" && m.payload?.type === "list" && m.payload.kind === kind()) { items = m.payload.items || []; render(); }
+  };
+}
+</script>
+</body>
+</html>
