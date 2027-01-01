@@ -1,6 +1,6 @@
 {
   "Name": "Service Control",
-  "Version": "1.0.0.0",
+  "Version": "1.0.1.0",
   "Author": "bullworks-at",
   "URL": "https://github.com/bullworks-at/BullDeck-service-control",
   "Description": "Überwacht einen Windows-Dienst, einen Prozess oder einen Netzwerk-Port: grün = läuft, rot = gestoppt. Drücken führt die eigenen Start- bzw. Stopp-Befehle aus (Zeilen wie in einer .bat-Datei, wahlweise als Administrator). Nur für Windows.",
